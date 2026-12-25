@@ -14,6 +14,7 @@ import net.minecraft.resources.Identifier;
 
 public class ScrollTextMenuScreen extends Screen {
     private static final Identifier ICON_TEXTURE = Identifier.fromNamespaceAndPath("scrolltext", "icon.png");
+    private static final URI SOURCE_URI = URI.create("https://github.com/n9amm/ScrollText");
 
     private final Screen parent;
     private Button modrinthButton;
@@ -70,11 +71,16 @@ public class ScrollTextMenuScreen extends Screen {
         }).bounds(rightX, this.startY + 26, halfWidth, 20).build();
         this.addRenderableWidget(this.curseforgeButton);
 
+        this.addRenderableWidget(Button.builder(Component.literal("Source"), button -> {
+            this.statusMessage = "";
+            ConfirmLinkScreen.confirmLinkNow(this, SOURCE_URI);
+        }).bounds(leftX, this.startY + 52, halfWidth, 20).build());
+
         this.addRenderableWidget(Button.builder(Component.literal("Credits"), button -> {
             if (this.minecraft != null && this.minecraft.gui != null) {
                 this.minecraft.gui.setScreen(new ScrollTextCreditsScreen(this));
             }
-        }).bounds(leftX, this.startY + 52, fullWidth, 20).build());
+        }).bounds(rightX, this.startY + 52, halfWidth, 20).build());
 
         this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> this.onClose())
                 .bounds(leftX, this.startY + 78, fullWidth, 20)
