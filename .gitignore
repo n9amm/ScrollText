@@ -1,0 +1,33 @@
+# Gradle & Loom
+.gradle/
+build/
+out/
+bin/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# Minecraft / Fabric dev run folder & crash logs
+run/
+runs/
+*.log
+hs_err_pid*
+replay_pid*
+*.hprof
+
+# Local env files
+.env
+.env.*
+!.env.example
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini

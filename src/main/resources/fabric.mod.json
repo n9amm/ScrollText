@@ -1,0 +1,38 @@
+{
+    "schemaVersion": 1,
+    "id": "scrolltext",
+    "version": "${version}",
+    "name": "ScrollText",
+    "description": "Makes tall item tooltips scrollable with the mouse wheel, keeps tooltip borders inside the screen, and lets you configure where overflowing tooltips open.",
+    "authors": [
+        "n9am"
+    ],
+    "contact": {},
+    "license": "MIT",
+    "icon": "assets/scrolltext/icon.png",
+    "environment": "client",
+    "entrypoints": {
+        "main": [
+            "com.example.ScrollText"
+        ],
+        "client": [
+            "com.example.client.ScrollTextClient"
+        ],
+        "modmenu": [
+            "com.example.client.compat.ScrollTextModMenu"
+        ]
+    },
+    "mixins": [
+        "scrolltext.mixins.json",
+        {
+            "config": "scrolltext.client.mixins.json",
+            "environment": "client"
+        }
+    ],
+    "depends": {
+        "fabricloader": ">=0.20.1",
+        "minecraft": "~26.3",
+        "java": ">=25",
+        "fabric-api": "*"
+    }
+}
