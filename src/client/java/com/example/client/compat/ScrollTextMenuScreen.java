@@ -1,12 +1,16 @@
 package com.example.client.compat;
 
 import com.example.client.ScrollTextLinks;
+import com.example.client.ScrollTextUpdateChecker;
+import com.example.client.ScrollTextUpdateChecker.Status;
+import com.mojang.blaze3d.platform.InputConstants;
 import java.net.URI;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -21,6 +25,12 @@ public class ScrollTextMenuScreen extends Screen {
     private Button curseforgeButton;
     private String statusMessage = "";
     private int startY;
+
+    private int badgeX;
+    private int badgeY;
+    private int badgeW;
+    private int badgeH;
+    private boolean badgeClickable;
 
     public ScrollTextMenuScreen(Screen parent) {
         super(Component.literal("ScrollText"));
@@ -38,6 +48,7 @@ public class ScrollTextMenuScreen extends Screen {
         int rightX = leftX + halfWidth + gap;
 
         this.statusMessage = "";
+        ScrollTextUpdateChecker.checkOnStartup();
 
         this.addRenderableWidget(Button.builder(Component.literal("Open Config..."), button -> {
             if (this.minecraft != null && this.minecraft.gui != null) {
@@ -97,18 +108,71 @@ public class ScrollTextMenuScreen extends Screen {
                 .orElse("");
         String headerText = version.isEmpty() ? "ScrollText" : "ScrollText " + version;
 
+        Status updateStatus = ScrollTextUpdateChecker.getStatus();
+        String badgeText = switch (updateStatus) {
+            case CHECKING -> "(Checking...)";
+            case UP_TO_DATE -> "(Up to date)";
+            case OUTDATED -> "(Outdated! v" + ScrollTextUpdateChecker.getLatestVersion() + ")";
+            case NO_RELEASES -> "(No releases yet)";
+            case ERROR -> "(Update check failed)";
+            case DISABLED -> "";
+        };
+
+        int badgeColor = switch (updateStatus) {
+            case UP_TO_DATE -> 0xFF66E870;
+            case OUTDATED -> 0xFFFFAA33;
+            case CHECKING, NO_RELEASES, ERROR, DISABLED -> 0xFF9AA4B5;
+        };
+
         int iconSize = 18;
         int gap = 6;
-        int totalHeaderWidth = iconSize + gap + this.font.width(headerText);
+        int badgeGap = badgeText.isEmpty() ? 0 : 6;
+        int headerTextW = this.font.width(headerText);
+        int badgeTextW = badgeText.isEmpty() ? 0 : this.font.width(badgeText);
+        int totalHeaderWidth = iconSize + gap + headerTextW + badgeGap + badgeTextW;
+
         int headerX = (this.width - totalHeaderWidth) / 2;
         int headerY = this.startY - 28;
 
         graphics.blit(RenderPipelines.GUI_TEXTURED, ICON_TEXTURE, headerX, headerY, 0.0f, 0.0f, iconSize, iconSize, iconSize, iconSize);
         graphics.text(this.font, headerText, headerX + iconSize + gap, headerY + 5, 0xFFFFFFFF, true);
 
+        this.badgeClickable = false;
+        if (!badgeText.isEmpty()) {
+            this.badgeX = headerX + iconSize + gap + headerTextW + badgeGap;
+            this.badgeY = headerY + 5;
+            this.badgeW = badgeTextW;
+            this.badgeH = 10;
+            this.badgeClickable = (updateStatus == Status.OUTDATED);
+
+            boolean hovered = this.badgeClickable
+                    && mouseX >= this.badgeX && mouseX <= this.badgeX + this.badgeW
+                    && mouseY >= this.badgeY - 1 && mouseY <= this.badgeY + this.badgeH;
+
+            graphics.text(this.font, badgeText, this.badgeX, this.badgeY, hovered ? 0xFFFFCC66 : badgeColor, true);
+            if (hovered) {
+                graphics.fill(this.badgeX, this.badgeY + 9, this.badgeX + this.badgeW, this.badgeY + 10, 0xFFFFCC66);
+            }
+        }
+
         if (!this.statusMessage.isEmpty()) {
             graphics.centeredText(this.font, Component.literal(this.statusMessage), this.width / 2, this.startY + 106, 0xFFFFCC66);
         }
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (this.badgeClickable
+                && event.button() == InputConstants.MOUSE_BUTTON_LEFT
+                && event.x() >= this.badgeX && event.x() <= this.badgeX + this.badgeW
+                && event.y() >= this.badgeY - 1 && event.y() <= this.badgeY + this.badgeH) {
+            URI uri = ScrollTextLinks.parseValidUri(ScrollTextUpdateChecker.getReleaseUrl());
+            if (uri != null) {
+                ConfirmLinkScreen.confirmLinkNow(this, uri);
+                return true;
+            }
+        }
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override

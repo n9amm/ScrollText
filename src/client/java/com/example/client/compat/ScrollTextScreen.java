@@ -1,12 +1,19 @@
 package com.example.client.compat;
 
 import com.example.client.ScrollTextConfig;
+import com.example.client.ScrollTextConfig.IndicatorColor;
+import com.example.client.ScrollTextConfig.IndicatorStyle;
 import com.example.client.ScrollTextConfig.OpeningPosition;
+import com.example.client.ScrollTextConfig.ResetMode;
+import com.example.client.ScrollTextUpdateChecker;
 import com.example.client.ScrollableTextState;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
+import java.util.function.Supplier;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -19,19 +26,41 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 
 public class ScrollTextScreen extends Screen {
-    private static final int CARD_HEIGHT = 50;
-    private static final int CARD_GAP = 6;
+    private static final int CARD_HEIGHT = 48;
+    private static final int CARD_GAP = 5;
     private static final int HEADER_H = 26;
     private static final int FOOTER_H = 34;
     private static final int DROPDOWN_ROW_H = 18;
 
+    private static final int PICKER_W = 226;
+    private static final int PICKER_H = 154;
+    private static final int SQ_W = 120;
+    private static final int SQ_H = 96;
+    private static final int HUE_W = 14;
+    private static final int HUE_H = 96;
+
     private final Screen parent;
     private final List<OptionCard> cards = new ArrayList<>();
 
-    private DropdownWidget positionDropdown;
+    private ToggleSwitchWidget enabledToggle;
+    private DropdownWidget<OpeningPosition> positionDropdown;
     private IntSliderWidget speedSlider;
+    private ToggleSwitchWidget smoothToggle;
+    private ToggleSwitchWidget invertToggle;
+    private ToggleSwitchWidget fastShiftToggle;
+    private ToggleSwitchWidget keyboardToggle;
+    private ToggleSwitchWidget stickyToggle;
+    private ToggleSwitchWidget sideMarginToggle;
     private IntSliderWidget marginSlider;
+    private DropdownWidget<ResetMode> resetModeDropdown;
     private ToggleSwitchWidget indicatorToggle;
+    private DropdownWidget<IndicatorStyle> indicatorStyleDropdown;
+    private ColorSwatchWidget colorSwatchWidget;
+    private DropdownWidget<IndicatorColor> indicatorColorDropdown;
+    private ToggleSwitchWidget edgeFadeToggle;
+    private ToggleSwitchWidget scrollHintToggle;
+    private ToggleSwitchWidget updateCheckToggle;
+
     private Button resetButton;
     private Button doneButton;
 
@@ -44,7 +73,14 @@ public class ScrollTextScreen extends Screen {
     private int scrollY;
     private int maxScrollY;
 
-    private boolean dropdownOpen;
+    private DropdownWidget<?> activeDropdown;
+
+    private boolean colorPickerOpen;
+    private boolean draggingPickerSquare;
+    private boolean draggingHueBar;
+    private float pickerHue;
+    private float pickerSat;
+    private float pickerVal;
 
     private record OptionCard(String title, String description, AbstractWidget control) {
     }
@@ -57,61 +93,162 @@ public class ScrollTextScreen extends Screen {
     @Override
     protected void init() {
         this.cards.clear();
-        this.dropdownOpen = false;
+        this.activeDropdown = null;
+        this.colorPickerOpen = false;
+        this.draggingPickerSquare = false;
+        this.draggingHueBar = false;
 
-        this.panelW = Math.min(430, this.width - 24);
-        this.panelH = Math.min(296, this.height - 20);
+        this.panelW = Math.min(440, this.width - 24);
+        this.panelH = Math.min(310, this.height - 20);
         this.panelX = (this.width - this.panelW) / 2;
         this.panelY = (this.height - this.panelH) / 2;
         this.contentTop = this.panelY + HEADER_H + 6;
         this.contentBottom = this.panelY + this.panelH - FOOTER_H - 4;
 
         ScrollTextConfig config = ScrollTextConfig.get();
-        int ctrlW = Math.min(148, getCardWidth() / 2 - 14);
+        int ctrlW = Math.min(150, getCardWidth() / 2 - 14);
 
-        this.positionDropdown = new DropdownWidget(0, 0, ctrlW, 18, () -> {
-            this.dropdownOpen = !this.dropdownOpen;
-        });
-        this.addWidget(this.positionDropdown);
-        this.cards.add(new OptionCard(
+        this.enabledToggle = addToggleCard(
+                "Mod Enabled",
+                "Master switch to enable or disable ScrollText without uninstalling.",
+                config.enabled,
+                v -> { config.enabled = v; ScrollTextConfig.save(); ScrollableTextState.reset(); }
+        );
+
+        this.positionDropdown = addDropdownCard(
                 "Opening Position",
-                "Choose where tall scrollable tooltips start when you first hover an item.",
-                this.positionDropdown
-        ));
+                "Where tall scrollable tooltips start when you first hover an item.",
+                ctrlW,
+                OpeningPosition.values(),
+                () -> config.openingPosition,
+                v -> { config.openingPosition = v; ScrollTextConfig.save(); ScrollableTextState.reset(); },
+                null
+        );
 
-        this.speedSlider = new IntSliderWidget(0, 0, ctrlW, 18, 5, 60, config.scrollStep, " px", value -> {
-            config.scrollStep = value;
-            ScrollTextConfig.save();
-        });
-        this.addWidget(this.speedSlider);
-        this.cards.add(new OptionCard(
+        this.speedSlider = addSliderCard(
                 "Scroll Speed",
-                "How many pixels each mouse wheel step scrolls.",
-                this.speedSlider
-        ));
+                "Pixels scrolled per mouse wheel notch or arrow key press.",
+                ctrlW, 5, 60, config.scrollStep, " px",
+                v -> { config.scrollStep = v; ScrollTextConfig.save(); }
+        );
 
-        this.marginSlider = new IntSliderWidget(0, 0, ctrlW, 18, 4, 32, config.screenMargin, " px", value -> {
-            config.screenMargin = value;
-            ScrollTextConfig.save();
-            ScrollableTextState.reset();
-        });
-        this.addWidget(this.marginSlider);
-        this.cards.add(new OptionCard(
+        this.smoothToggle = addToggleCard(
+                "Smooth Scrolling",
+                "Smoothly animates scrolling between steps instead of snapping.",
+                config.smoothScrolling,
+                v -> { config.smoothScrolling = v; ScrollTextConfig.save(); }
+        );
+
+        this.invertToggle = addToggleCard(
+                "Invert Scroll Direction",
+                "Flips the mouse wheel scroll direction (natural scrolling).",
+                config.invertScroll,
+                v -> { config.invertScroll = v; ScrollTextConfig.save(); }
+        );
+
+        this.fastShiftToggle = addToggleCard(
+                "Shift = Fast Scroll (3x)",
+                "Hold Shift while scrolling to move 3x faster through long tooltips.",
+                config.fastScrollShift,
+                v -> { config.fastScrollShift = v; ScrollTextConfig.save(); }
+        );
+
+        this.keyboardToggle = addToggleCard(
+                "Keyboard Scrolling",
+                "Scroll active tooltips with Up/Down, Page Up/Down, Home, and End.",
+                config.keyboardScrolling,
+                v -> { config.keyboardScrolling = v; ScrollTextConfig.save(); }
+        );
+
+        this.stickyToggle = addToggleCard(
+                "Sticky Item Name",
+                "Keeps the item's title pinned at the top while scrolling below it.",
+                config.stickyItemName,
+                v -> { config.stickyItemName = v; ScrollTextConfig.save(); }
+        );
+
+        this.sideMarginToggle = addToggleCard(
+                "Clamp Side Margins",
+                "Applies Screen Margin to left/right edges so wide borders stay visible.",
+                config.clampSideMargins,
+                v -> { config.clampSideMargins = v; ScrollTextConfig.save(); }
+        );
+
+        this.marginSlider = addSliderCard(
                 "Screen Margin",
-                "Minimum gap kept from the top and bottom edges of your screen.",
-                this.marginSlider
-        ));
+                "Minimum pixel gap kept from the edges of your screen.",
+                ctrlW, 4, 32, config.screenMargin, " px",
+                v -> { config.screenMargin = v; ScrollTextConfig.save(); ScrollableTextState.reset(); }
+        );
 
-        this.indicatorToggle = new ToggleSwitchWidget(0, 0, 50, 16, config.showScrollIndicator, enabled -> {
-            config.showScrollIndicator = enabled;
-            ScrollTextConfig.save();
-        });
-        this.addWidget(this.indicatorToggle);
-        this.cards.add(new OptionCard(
+        this.resetModeDropdown = addDropdownCard(
+                "Position Reset",
+                "When scroll resets after moving off an item (or remembers per screen).",
+                ctrlW,
+                ResetMode.values(),
+                () -> config.resetMode,
+                v -> { config.resetMode = v; ScrollTextConfig.save(); ScrollableTextState.reset(); },
+                null
+        );
+
+        this.indicatorToggle = addToggleCard(
                 "Scroll Indicator",
-                "Shows up/down arrows and a scrollbar on the right edge of scrollable tooltips.",
-                this.indicatorToggle
-        ));
+                "Shows scroll arrows and/or scrollbar on the right side of tooltips.",
+                config.showScrollIndicator,
+                v -> { config.showScrollIndicator = v; ScrollTextConfig.save(); }
+        );
+
+        this.indicatorStyleDropdown = addDropdownCard(
+                "Indicator Style",
+                "Choose between Arrows + Bar, Bar Only, or Arrows Only.",
+                ctrlW,
+                IndicatorStyle.values(),
+                () -> config.indicatorStyle,
+                v -> { config.indicatorStyle = v; ScrollTextConfig.save(); },
+                null
+        );
+
+        this.colorSwatchWidget = new ColorSwatchWidget(0, 0, 18, 18);
+        this.addWidget(this.colorSwatchWidget);
+
+        this.indicatorColorDropdown = addDropdownCard(
+                "Indicator Color",
+                "Click the square or choose Custom to open the RGB color picker.",
+                ctrlW - 22,
+                IndicatorColor.values(),
+                () -> config.indicatorColor,
+                v -> {
+                    config.indicatorColor = v;
+                    ScrollTextConfig.save();
+                    if (v == IndicatorColor.CUSTOM) {
+                        openColorPicker();
+                    }
+                },
+                c -> c == IndicatorColor.CUSTOM
+                        ? (0xFF000000 | (config.customIndicatorColor & 0xFFFFFF))
+                        : c.getPreviewColor()
+        );
+
+        this.edgeFadeToggle = addToggleCard(
+                "Edge Fade",
+                "Subtle dark fade on clipped edges when more text continues off-screen.",
+                config.edgeFade,
+                v -> { config.edgeFade = v; ScrollTextConfig.save(); }
+        );
+
+        this.scrollHintToggle = addToggleCard(
+                "Scrollable Hint",
+                "Shows a small Scroll footer bar at the bottom of scrollable tooltips.",
+                config.scrollHint,
+                v -> { config.scrollHint = v; ScrollTextConfig.save(); ScrollableTextState.reset(); }
+        );
+
+        this.updateCheckToggle = addToggleCard(
+                "Check for Updates",
+                "Checks GitHub or Modrinth in the background for newer ScrollText releases.",
+                config.checkUpdates,
+                v -> { config.checkUpdates = v; ScrollTextConfig.save(); ScrollTextUpdateChecker.forceRecheck(); }
+        );
 
         int totalHeight = this.cards.size() * CARD_HEIGHT + (this.cards.size() - 1) * CARD_GAP;
         int visibleHeight = this.contentBottom - this.contentTop;
@@ -123,12 +260,24 @@ public class ScrollTextScreen extends Screen {
         int centerX = this.panelX + this.panelW / 2;
 
         this.resetButton = this.addWidget(Button.builder(Component.literal("Reset Defaults"), button -> {
-            this.dropdownOpen = false;
+            this.activeDropdown = null;
+            this.colorPickerOpen = false;
             config.resetDefaults();
             ScrollableTextState.reset();
+            this.enabledToggle.setEnabled(config.enabled);
             this.speedSlider.setIntValue(config.scrollStep);
+            this.smoothToggle.setEnabled(config.smoothScrolling);
+            this.invertToggle.setEnabled(config.invertScroll);
+            this.fastShiftToggle.setEnabled(config.fastScrollShift);
+            this.keyboardToggle.setEnabled(config.keyboardScrolling);
+            this.stickyToggle.setEnabled(config.stickyItemName);
+            this.sideMarginToggle.setEnabled(config.clampSideMargins);
             this.marginSlider.setIntValue(config.screenMargin);
             this.indicatorToggle.setEnabled(config.showScrollIndicator);
+            this.edgeFadeToggle.setEnabled(config.edgeFade);
+            this.scrollHintToggle.setEnabled(config.scrollHint);
+            this.updateCheckToggle.setEnabled(config.checkUpdates);
+            ScrollTextUpdateChecker.forceRecheck();
         }).bounds(centerX - 108, footerBtnY, 102, 20).build());
 
         this.doneButton = this.addWidget(Button.builder(CommonComponents.GUI_DONE, button -> this.onClose())
@@ -136,63 +285,126 @@ public class ScrollTextScreen extends Screen {
                 .build());
     }
 
+    private void openColorPicker() {
+        ScrollTextConfig config = ScrollTextConfig.get();
+        if (config.indicatorColor != IndicatorColor.CUSTOM) {
+            config.customIndicatorColor = config.getIndicatorPreviewRgb() & 0xFFFFFF;
+            config.indicatorColor = IndicatorColor.CUSTOM;
+            ScrollTextConfig.save();
+        }
+        float[] hsv = rgbToHsv(config.customIndicatorColor);
+        this.pickerHue = hsv[0];
+        this.pickerSat = hsv[1];
+        this.pickerVal = hsv[2];
+        this.activeDropdown = null;
+        this.colorPickerOpen = true;
+    }
+
+    private ToggleSwitchWidget addToggleCard(String title, String desc, boolean initial, Consumer<Boolean> onChanged) {
+        ToggleSwitchWidget toggle = new ToggleSwitchWidget(0, 0, 50, 16, initial, onChanged);
+        this.addWidget(toggle);
+        this.cards.add(new OptionCard(title, desc, toggle));
+        return toggle;
+    }
+
+    private IntSliderWidget addSliderCard(String title, String desc, int ctrlW, int min, int max, int initial, String suffix, IntConsumer onChanged) {
+        IntSliderWidget slider = new IntSliderWidget(0, 0, ctrlW, 18, min, max, initial, suffix, onChanged);
+        this.addWidget(slider);
+        this.cards.add(new OptionCard(title, desc, slider));
+        return slider;
+    }
+
+    private <E extends Enum<E>> DropdownWidget<E> addDropdownCard(
+            String title,
+            String desc,
+            int ctrlW,
+            E[] values,
+            Supplier<E> getter,
+            Consumer<E> setter,
+            Function<E, Integer> swatchProvider
+    ) {
+        DropdownWidget<E> dropdown = new DropdownWidget<>(0, 0, ctrlW, 18, values, getter, setter, swatchProvider);
+        this.addWidget(dropdown);
+        this.cards.add(new OptionCard(title, desc, dropdown));
+        return dropdown;
+    }
+
     private int getCardWidth() {
-        return this.maxScrollY > 0 ? (this.panelW - 30) : (this.panelW - 24);
+        return this.panelW - 30;
     }
 
     private void updateCardPositions() {
         int cardX = this.panelX + 12;
         int cardW = getCardWidth();
-        int ctrlW = Math.min(148, cardW / 2 - 14);
+        int ctrlW = Math.min(150, cardW / 2 - 14);
 
         for (int i = 0; i < this.cards.size(); i++) {
             OptionCard card = this.cards.get(i);
             int cardY = this.contentTop + i * (CARD_HEIGHT + CARD_GAP) - this.scrollY;
             int ctrlX = cardX + 10;
-            int ctrlY = cardY + 23 + (18 - card.control().getHeight()) / 2;
-
-            card.control().setX(ctrlX);
-            card.control().setY(ctrlY);
-            if (card.control() != this.indicatorToggle) {
-                card.control().setWidth(ctrlW);
-            }
+            int ctrlY = cardY + 22 + (18 - card.control().getHeight()) / 2;
 
             boolean inView = (cardY + CARD_HEIGHT > this.contentTop) && (cardY < this.contentBottom);
+            boolean active = inView && (ctrlY >= this.contentTop - 2) && (ctrlY + card.control().getHeight() <= this.contentBottom + 2);
+
+            if (card.control() == this.indicatorColorDropdown) {
+                this.colorSwatchWidget.setX(ctrlX);
+                this.colorSwatchWidget.setY(ctrlY);
+                this.colorSwatchWidget.visible = inView;
+                this.colorSwatchWidget.active = active;
+
+                this.indicatorColorDropdown.setX(ctrlX + 22);
+                this.indicatorColorDropdown.setY(ctrlY);
+                this.indicatorColorDropdown.setWidth(ctrlW - 22);
+            } else {
+                card.control().setX(ctrlX);
+                card.control().setY(ctrlY);
+                if (!(card.control() instanceof ToggleSwitchWidget)) {
+                    card.control().setWidth(ctrlW);
+                }
+            }
+
             card.control().visible = inView;
-            card.control().active = inView && (ctrlY >= this.contentTop - 2) && (ctrlY + card.control().getHeight() <= this.contentBottom + 2);
+            card.control().active = active;
         }
     }
 
-    private int getDropdownX() {
-        return this.positionDropdown.getX();
+    private int getDropdownX(DropdownWidget<?> dd) {
+        return dd.getX();
     }
 
-    private int getDropdownW() {
-        return this.positionDropdown.getWidth();
+    private int getDropdownW(DropdownWidget<?> dd) {
+        return dd.getWidth();
     }
 
-    private int getDropdownH() {
-        return OpeningPosition.values().length * DROPDOWN_ROW_H + 4;
+    private int getDropdownH(DropdownWidget<?> dd) {
+        return dd.values.length * DROPDOWN_ROW_H + 4;
     }
 
-    private int getDropdownY() {
-        int belowY = this.positionDropdown.getY() + this.positionDropdown.getHeight() + 2;
-        int dropH = getDropdownH();
+    private int getDropdownY(DropdownWidget<?> dd) {
+        int belowY = dd.getY() + dd.getHeight() + 2;
+        int dropH = getDropdownH(dd);
         if (belowY + dropH <= this.height - 6) {
             return belowY;
         }
-        return Math.max(6, this.positionDropdown.getY() - dropH - 2);
+        return Math.max(6, dd.getY() - dropH - 2);
+    }
+
+    private int getPickerX() {
+        return (this.width - PICKER_W) / 2;
+    }
+
+    private int getPickerY() {
+        return (this.height - PICKER_H) / 2;
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         super.extractRenderState(graphics, mouseX, mouseY, delta);
 
-        // Main window container
         graphics.fill(this.panelX - 1, this.panelY - 1, this.panelX + this.panelW + 1, this.panelY + this.panelH + 1, 0xFF2B313C);
         graphics.fill(this.panelX, this.panelY, this.panelX + this.panelW, this.panelY + this.panelH, 0xEB12151C);
 
-        // Header bar
         graphics.fill(this.panelX, this.panelY, this.panelX + this.panelW, this.panelY + HEADER_H, 0xFF1A1F29);
         graphics.fill(this.panelX, this.panelY + HEADER_H, this.panelX + this.panelW, this.panelY + HEADER_H + 1, 0xFF2B313C);
 
@@ -206,11 +418,28 @@ public class ScrollTextScreen extends Screen {
             graphics.text(this.font, version, this.panelX + this.panelW - verW - 10, this.panelY + 9, 0xFF8C96A6, false);
         }
 
-        // Scrollable option cards
+        String statusLabel = switch (ScrollTextUpdateChecker.getStatus()) {
+            case UP_TO_DATE -> "Up to date";
+            case OUTDATED -> "Outdated (v" + ScrollTextUpdateChecker.getLatestVersion() + ")";
+            case CHECKING -> "Checking...";
+            case NO_RELEASES -> "No releases yet";
+            case ERROR -> "Offline";
+            case DISABLED -> "";
+        };
+        if (!statusLabel.isEmpty()) {
+            int statusColor = switch (ScrollTextUpdateChecker.getStatus()) {
+                case UP_TO_DATE -> 0xFF66E870;
+                case OUTDATED -> 0xFFFFAA33;
+                default -> 0xFF8C96A6;
+            };
+            graphics.text(this.font, statusLabel, this.panelX + 10, this.panelY + 9, statusColor, false);
+        }
+
         int cardX = this.panelX + 12;
         int cardW = getCardWidth();
-        int effectiveMouseX = this.dropdownOpen ? -1 : mouseX;
-        int effectiveMouseY = this.dropdownOpen ? -1 : mouseY;
+        boolean overlayOpen = this.activeDropdown != null || this.colorPickerOpen;
+        int effectiveMouseX = overlayOpen ? -1 : mouseX;
+        int effectiveMouseY = overlayOpen ? -1 : mouseY;
 
         graphics.enableScissor(this.panelX + 8, this.contentTop, this.panelX + this.panelW - 8, this.contentBottom);
         for (int i = 0; i < this.cards.size(); i++) {
@@ -226,19 +455,21 @@ public class ScrollTextScreen extends Screen {
 
             graphics.text(this.font, card.title(), cardX + 10, cardY + 5, 0xFFEAEFF7, false);
 
+            if (card.control() == this.indicatorColorDropdown) {
+                this.colorSwatchWidget.extractRenderState(graphics, effectiveMouseX, effectiveMouseY, delta);
+            }
             card.control().extractRenderState(graphics, effectiveMouseX, effectiveMouseY, delta);
 
-            int descX = cardX + 10 + Math.min(148, cardW / 2 - 14) + 14;
+            int descX = cardX + 10 + Math.min(150, cardW / 2 - 14) + 14;
             int descW = Math.max(40, (cardX + cardW - 10) - descX);
             List<FormattedCharSequence> lines = this.font.split(Component.literal(card.description()), descW);
-            int lineY = cardY + 22;
+            int lineY = cardY + 21;
             for (int l = 0; l < Math.min(2, lines.size()); l++) {
                 graphics.text(this.font, lines.get(l), descX, lineY + l * 10, 0xFF99A3B4, false);
             }
         }
         graphics.disableScissor();
 
-        // Scrollbar if needed
         if (this.maxScrollY > 0) {
             int trackX = this.panelX + this.panelW - 11;
             int trackTop = this.contentTop + 2;
@@ -253,75 +484,214 @@ public class ScrollTextScreen extends Screen {
             graphics.fill(trackX, thumbY, trackX + 3, thumbY + thumbH, 0xCC9AA6BA);
         }
 
-        // Footer bar
         int footerY = this.panelY + this.panelH - FOOTER_H;
         graphics.fill(this.panelX, footerY, this.panelX + this.panelW, footerY + 1, 0xFF2B313C);
         graphics.fill(this.panelX, footerY + 1, this.panelX + this.panelW, this.panelY + this.panelH, 0xFF161A22);
 
-        // Re-render footer buttons cleanly on top of footer fill
         this.resetButton.extractRenderState(graphics, effectiveMouseX, effectiveMouseY, delta);
         this.doneButton.extractRenderState(graphics, effectiveMouseX, effectiveMouseY, delta);
 
-        // Dropdown overlay on its own higher stratum
-        if (this.dropdownOpen && this.positionDropdown.visible) {
+        if (this.activeDropdown != null && this.activeDropdown.visible) {
             graphics.nextStratum();
-            int dx = getDropdownX();
-            int dy = getDropdownY();
-            int dw = getDropdownW();
-            int dh = getDropdownH();
+            renderActiveDropdown(graphics, this.activeDropdown, mouseX, mouseY);
+        }
 
-            graphics.fill(dx - 1, dy - 1, dx + dw + 1, dy + dh + 1, 0xFF4CAF50);
-            graphics.fill(dx, dy, dx + dw, dy + dh, 0xF7151922);
+        if (this.colorPickerOpen) {
+            graphics.nextStratum();
+            renderColorPickerPopup(graphics, mouseX, mouseY);
+        }
+    }
 
-            OpeningPosition current = ScrollTextConfig.get().openingPosition;
-            OpeningPosition[] values = OpeningPosition.values();
-            for (int i = 0; i < values.length; i++) {
-                int rowY = dy + 2 + i * DROPDOWN_ROW_H;
-                boolean hovered = mouseX >= dx && mouseX < dx + dw && mouseY >= rowY && mouseY < rowY + DROPDOWN_ROW_H;
-                boolean selected = values[i] == current;
+    private <E extends Enum<E>> void renderActiveDropdown(GuiGraphicsExtractor graphics, DropdownWidget<E> dd, int mouseX, int mouseY) {
+        int dx = getDropdownX(dd);
+        int dy = getDropdownY(dd);
+        int dw = getDropdownW(dd);
+        int dh = getDropdownH(dd);
 
-                if (hovered) {
-                    graphics.fill(dx + 2, rowY, dx + dw - 2, rowY + DROPDOWN_ROW_H, 0xFF293245);
-                } else if (selected) {
-                    graphics.fill(dx + 2, rowY, dx + dw - 2, rowY + DROPDOWN_ROW_H, 0xFF1D2922);
-                }
+        graphics.fill(dx - 1, dy - 1, dx + dw + 1, dy + dh + 1, 0xFF4CAF50);
+        graphics.fill(dx, dy, dx + dw, dy + dh, 0xF7151922);
 
-                String label = (selected ? "✓ " : "  ") + values[i].getDisplayName();
-                int textColor = selected ? 0xFF66E06B : (hovered ? 0xFFFFFFFF : 0xFFD0D6E0);
-                graphics.text(this.font, label, dx + 6, rowY + 5, textColor, false);
+        E current = dd.getter.get();
+        E[] values = dd.values;
+        for (int i = 0; i < values.length; i++) {
+            int rowY = dy + 2 + i * DROPDOWN_ROW_H;
+            boolean hovered = mouseX >= dx && mouseX < dx + dw && mouseY >= rowY && mouseY < rowY + DROPDOWN_ROW_H;
+            boolean selected = values[i] == current;
+
+            if (hovered) {
+                graphics.fill(dx + 2, rowY, dx + dw - 2, rowY + DROPDOWN_ROW_H, 0xFF293245);
+            } else if (selected) {
+                graphics.fill(dx + 2, rowY, dx + dw - 2, rowY + DROPDOWN_ROW_H, 0xFF1D2922);
+            }
+
+            int textX = dx + 6;
+            if (dd.swatchProvider != null) {
+                int swatchColor = dd.swatchProvider.apply(values[i]);
+                int sx = dx + 6;
+                int sy = rowY + 4;
+                graphics.fill(sx, sy, sx + 10, sy + 10, 0xFF485264);
+                graphics.fill(sx + 1, sy + 1, sx + 9, sy + 9, swatchColor);
+                textX = sx + 14;
+            }
+
+            String label = values[i].toString();
+            int textColor = selected ? 0xFF66E06B : (hovered ? 0xFFFFFFFF : 0xFFD0D6E0);
+            graphics.text(this.font, label, textX, rowY + 5, textColor, false);
+
+            if (selected) {
+                int checkW = this.font.width("✓");
+                graphics.text(this.font, "✓", dx + dw - checkW - 6, rowY + 5, 0xFF66E06B, false);
             }
         }
     }
 
+    private void renderColorPickerPopup(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        graphics.fill(this.panelX, this.panelY, this.panelX + this.panelW, this.panelY + this.panelH, 0x88000000);
+
+        int px = getPickerX();
+        int py = getPickerY();
+
+        graphics.fill(px - 1, py - 1, px + PICKER_W + 1, py + PICKER_H + 1, 0xFF4CAF50);
+        graphics.fill(px, py, px + PICKER_W, py + PICKER_H, 0xFA141821);
+        graphics.text(this.font, "Custom Indicator Color", px + 10, py + 7, 0xFFFFFFFF, false);
+
+        int sqX = px + 10;
+        int sqY = py + 24;
+        graphics.fill(sqX - 1, sqY - 1, sqX + SQ_W + 1, sqY + SQ_H + 1, 0xFF444E60);
+        for (int gy = 0; gy < SQ_H; gy += 4) {
+            float v = 1.0f - (gy + 2.0f) / SQ_H;
+            for (int gx = 0; gx < SQ_W; gx += 4) {
+                float s = (gx + 2.0f) / SQ_W;
+                int rgb = hsvToRgb(this.pickerHue, s, v);
+                graphics.fill(sqX + gx, sqY + gy, sqX + gx + 4, sqY + gy + 4, 0xFF000000 | rgb);
+            }
+        }
+
+        int cx = sqX + Math.round(this.pickerSat * (SQ_W - 1));
+        int cy = sqY + Math.round((1.0f - this.pickerVal) * (SQ_H - 1));
+        graphics.fill(cx - 3, cy - 3, cx + 4, cy + 4, 0xFF000000);
+        graphics.fill(cx - 2, cy - 2, cx + 3, cy + 3, 0xFFFFFFFF);
+        graphics.fill(cx - 1, cy - 1, cx + 2, cy + 2, 0xFF000000 | (ScrollTextConfig.get().customIndicatorColor & 0xFFFFFF));
+
+        int hueX = sqX + SQ_W + 8;
+        int hueY = sqY;
+        graphics.fill(hueX - 1, hueY - 1, hueX + HUE_W + 1, hueY + HUE_H + 1, 0xFF444E60);
+        for (int gy = 0; gy < HUE_H; gy += 3) {
+            float h = (gy + 1.5f) / HUE_H;
+            int rgb = hsvToRgb(h, 1.0f, 1.0f);
+            graphics.fill(hueX, hueY + gy, hueX + HUE_W, hueY + gy + 3, 0xFF000000 | rgb);
+        }
+
+        int hy = hueY + Math.round(this.pickerHue * (HUE_H - 1));
+        graphics.fill(hueX - 2, hy - 1, hueX + HUE_W + 2, hy + 2, 0xFFFFFFFF);
+        graphics.fill(hueX - 1, hy, hueX + HUE_W + 1, hy + 1, 0xFF000000);
+
+        int infoX = hueX + HUE_W + 10;
+        int currentRgb = ScrollTextConfig.get().customIndicatorColor & 0xFFFFFF;
+        int r = (currentRgb >> 16) & 0xFF;
+        int g = (currentRgb >> 8) & 0xFF;
+        int b = currentRgb & 0xFF;
+
+        graphics.fill(infoX, sqY, infoX + 54, sqY + 34, 0xFF5A657A);
+        graphics.fill(infoX + 1, sqY + 1, infoX + 53, sqY + 33, 0xFF10131A);
+        graphics.fill(infoX + 2, sqY + 2, infoX + 52, sqY + 32, 0xFF000000 | currentRgb);
+
+        graphics.text(this.font, String.format("#%06X", currentRgb), infoX, sqY + 42, 0xFFFFFFFF, false);
+        graphics.text(this.font, "R: " + r, infoX, sqY + 56, 0xFFFF8888, false);
+        graphics.text(this.font, "G: " + g, infoX, sqY + 68, 0xFF88FF88, false);
+        graphics.text(this.font, "B: " + b, infoX, sqY + 80, 0xFF88BBFF, false);
+
+        int doneX = px + PICKER_W - 66;
+        int doneY = py + PICKER_H - 25;
+        int doneW = 56;
+        int doneH = 18;
+        boolean doneHovered = mouseX >= doneX && mouseX < doneX + doneW && mouseY >= doneY && mouseY < doneY + doneH;
+        graphics.fill(doneX - 1, doneY - 1, doneX + doneW + 1, doneY + doneH + 1, doneHovered ? 0xFF66E870 : 0xFF3E4758);
+        graphics.fill(doneX, doneY, doneX + doneW, doneY + doneH, doneHovered ? 0xFF283446 : 0xFF1F2532);
+        graphics.centeredText(this.font, Component.literal("Done"), doneX + doneW / 2, doneY + 5, 0xFFFFFFFF);
+    }
+
+    private void updatePickerFromSquare(double mouseX, double mouseY) {
+        int sqX = getPickerX() + 10;
+        int sqY = getPickerY() + 24;
+        this.pickerSat = Math.max(0.0f, Math.min(1.0f, (float) (mouseX - sqX) / (SQ_W - 1)));
+        this.pickerVal = Math.max(0.0f, Math.min(1.0f, 1.0f - (float) (mouseY - sqY) / (SQ_H - 1)));
+        applyPickerColor();
+    }
+
+    private void updatePickerFromHue(double mouseY) {
+        int hueY = getPickerY() + 24;
+        this.pickerHue = Math.max(0.0f, Math.min(0.9999f, (float) (mouseY - hueY) / (HUE_H - 1)));
+        applyPickerColor();
+    }
+
+    private void applyPickerColor() {
+        ScrollTextConfig config = ScrollTextConfig.get();
+        config.indicatorColor = IndicatorColor.CUSTOM;
+        config.customIndicatorColor = hsvToRgb(this.pickerHue, this.pickerSat, this.pickerVal);
+        ScrollTextConfig.save();
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (this.dropdownOpen) {
+        if (this.colorPickerOpen) {
             if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-                int dx = getDropdownX();
-                int dy = getDropdownY();
-                int dw = getDropdownW();
-                int dh = getDropdownH();
+                int px = getPickerX();
+                int py = getPickerY();
+                int sqX = px + 10;
+                int sqY = py + 24;
+                int hueX = sqX + SQ_W + 8;
+                int hueY = sqY;
+                int doneX = px + PICKER_W - 66;
+                int doneY = py + PICKER_H - 25;
+
+                if (event.x() >= sqX && event.x() < sqX + SQ_W && event.y() >= sqY && event.y() < sqY + SQ_H) {
+                    this.draggingPickerSquare = true;
+                    updatePickerFromSquare(event.x(), event.y());
+                    return true;
+                }
+                if (event.x() >= hueX && event.x() < hueX + HUE_W && event.y() >= hueY && event.y() < hueY + HUE_H) {
+                    this.draggingHueBar = true;
+                    updatePickerFromHue(event.y());
+                    return true;
+                }
+                if (event.x() >= doneX && event.x() < doneX + 56 && event.y() >= doneY && event.y() < doneY + 18) {
+                    this.colorPickerOpen = false;
+                    this.colorSwatchWidget.playDownSound(this.minecraft.getSoundManager());
+                    return true;
+                }
+                if (event.x() < px || event.x() >= px + PICKER_W || event.y() < py || event.y() >= py + PICKER_H) {
+                    this.colorPickerOpen = false;
+                }
+                return true;
+            }
+            this.colorPickerOpen = false;
+            return true;
+        }
+
+        if (this.activeDropdown != null) {
+            DropdownWidget<?> dd = this.activeDropdown;
+            if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+                int dx = getDropdownX(dd);
+                int dy = getDropdownY(dd);
+                int dw = getDropdownW(dd);
+                int dh = getDropdownH(dd);
 
                 if (event.x() >= dx && event.x() < dx + dw && event.y() >= dy && event.y() < dy + dh) {
                     int idx = (int) ((event.y() - (dy + 2)) / DROPDOWN_ROW_H);
-                    OpeningPosition[] values = OpeningPosition.values();
-                    if (idx >= 0 && idx < values.length) {
-                        ScrollTextConfig.get().openingPosition = values[idx];
-                        ScrollTextConfig.save();
-                        ScrollableTextState.reset();
-                        this.positionDropdown.playDownSound(this.minecraft.getSoundManager());
-                    }
-                    this.dropdownOpen = false;
+                    this.activeDropdown = null;
+                    dd.selectIndex(idx);
+                    dd.playDownSound(this.minecraft.getSoundManager());
                     return true;
                 }
 
-                this.dropdownOpen = false;
-                if (this.positionDropdown.isMouseOver(event.x(), event.y())) {
-                    this.positionDropdown.playDownSound(this.minecraft.getSoundManager());
+                this.activeDropdown = null;
+                if (dd.isMouseOver(event.x(), event.y())) {
+                    dd.playDownSound(this.minecraft.getSoundManager());
                     return true;
                 }
             } else {
-                this.dropdownOpen = false;
+                this.activeDropdown = null;
             }
         }
 
@@ -329,12 +699,37 @@ public class ScrollTextScreen extends Screen {
     }
 
     @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (this.colorPickerOpen) {
+            if (this.draggingPickerSquare) {
+                updatePickerFromSquare(event.x(), event.y());
+                return true;
+            }
+            if (this.draggingHueBar) {
+                updatePickerFromHue(event.y());
+                return true;
+            }
+        }
+        return super.mouseDragged(event, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        this.draggingPickerSquare = false;
+        this.draggingHueBar = false;
+        return super.mouseReleased(event);
+    }
+
+    @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (this.colorPickerOpen) {
+            return true;
+        }
         if (this.maxScrollY > 0
                 && mouseX >= this.panelX && mouseX <= this.panelX + this.panelW
                 && mouseY >= this.contentTop && mouseY <= this.contentBottom) {
-            this.dropdownOpen = false;
-            this.scrollY = Math.max(0, Math.min(this.maxScrollY, this.scrollY - (int) Math.round(verticalAmount * 18)));
+            this.activeDropdown = null;
+            this.scrollY = Math.max(0, Math.min(this.maxScrollY, this.scrollY - (int) Math.round(verticalAmount * 22)));
             updateCardPositions();
             return true;
         }
@@ -349,12 +744,54 @@ public class ScrollTextScreen extends Screen {
         }
     }
 
-    private final class DropdownWidget extends AbstractWidget {
-        private final Runnable onPress;
+    private static int hsvToRgb(float h, float s, float v) {
+        h = ((h % 1.0f) + 1.0f) % 1.0f;
+        float c = v * s;
+        float x = c * (1.0f - Math.abs((h * 6.0f) % 2.0f - 1.0f));
+        float m = v - c;
+        float r1, g1, b1;
+        int sector = (int) (h * 6.0f);
+        switch (sector) {
+            case 0 -> { r1 = c; g1 = x; b1 = 0; }
+            case 1 -> { r1 = x; g1 = c; b1 = 0; }
+            case 2 -> { r1 = 0; g1 = c; b1 = x; }
+            case 3 -> { r1 = 0; g1 = x; b1 = c; }
+            case 4 -> { r1 = x; g1 = 0; b1 = c; }
+            default -> { r1 = c; g1 = 0; b1 = x; }
+        }
+        int r = Math.max(0, Math.min(255, Math.round((r1 + m) * 255.0f)));
+        int g = Math.max(0, Math.min(255, Math.round((g1 + m) * 255.0f)));
+        int b = Math.max(0, Math.min(255, Math.round((b1 + m) * 255.0f)));
+        return (r << 16) | (g << 8) | b;
+    }
 
-        DropdownWidget(int x, int y, int width, int height, Runnable onPress) {
+    private static float[] rgbToHsv(int rgb) {
+        float r = ((rgb >> 16) & 0xFF) / 255.0f;
+        float g = ((rgb >> 8) & 0xFF) / 255.0f;
+        float b = (rgb & 0xFF) / 255.0f;
+        float max = Math.max(r, Math.max(g, b));
+        float min = Math.min(r, Math.min(g, b));
+        float delta = max - min;
+
+        float h = 0.0f;
+        if (delta > 1e-5f) {
+            if (max == r) {
+                h = ((g - b) / delta) % 6.0f;
+            } else if (max == g) {
+                h = (b - r) / delta + 2.0f;
+            } else {
+                h = (r - g) / delta + 4.0f;
+            }
+            h /= 6.0f;
+            if (h < 0.0f) h += 1.0f;
+        }
+        float s = max > 1e-5f ? (delta / max) : 0.0f;
+        return new float[]{h, s, max};
+    }
+
+    private final class ColorSwatchWidget extends AbstractWidget {
+        ColorSwatchWidget(int x, int y, int width, int height) {
             super(x, y, width, height, Component.empty());
-            this.onPress = onPress;
         }
 
         @Override
@@ -363,17 +800,60 @@ public class ScrollTextScreen extends Screen {
             int y = this.getY();
             int w = this.getWidth();
             int h = this.getHeight();
+            int color = ScrollTextConfig.get().getIndicatorPreviewRgb();
 
-            int border = ScrollTextScreen.this.dropdownOpen
-                    ? 0xFF4CAF50
-                    : (this.isHovered() ? 0xFF5A657A : 0xFF394150);
+            int border = this.isHovered() ? 0xFF7BE880 : 0xFF5A657A;
+            graphics.fill(x - 1, y - 1, x + w + 1, y + h + 1, border);
+            graphics.fill(x, y, x + w, y + h, 0xFF10131A);
+            graphics.fill(x + 2, y + 2, x + w - 2, y + h - 2, color);
+        }
+
+        @Override
+        public void onClick(MouseButtonEvent event, boolean doubleClick) {
+            ScrollTextScreen.this.openColorPicker();
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+        }
+    }
+
+    private final class DropdownWidget<E extends Enum<E>> extends AbstractWidget {
+        final E[] values;
+        final Supplier<E> getter;
+        final Consumer<E> setter;
+        final Function<E, Integer> swatchProvider;
+
+        DropdownWidget(int x, int y, int width, int height, E[] values, Supplier<E> getter, Consumer<E> setter, Function<E, Integer> swatchProvider) {
+            super(x, y, width, height, Component.empty());
+            this.values = values;
+            this.getter = getter;
+            this.setter = setter;
+            this.swatchProvider = swatchProvider;
+        }
+
+        void selectIndex(int idx) {
+            if (idx >= 0 && idx < this.values.length) {
+                this.setter.accept(this.values[idx]);
+            }
+        }
+
+        @Override
+        protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            int x = this.getX();
+            int y = this.getY();
+            int w = this.getWidth();
+            int h = this.getHeight();
+            boolean isOpen = ScrollTextScreen.this.activeDropdown == this;
+
+            int border = isOpen ? 0xFF4CAF50 : (this.isHovered() ? 0xFF5A657A : 0xFF394150);
             int bg = this.isHovered() ? 0xFF262D3B : 0xFF1F2430;
 
             graphics.fill(x - 1, y - 1, x + w + 1, y + h + 1, border);
             graphics.fill(x, y, x + w, y + h, bg);
 
-            String valueText = ScrollTextConfig.get().openingPosition.getDisplayName();
-            String arrow = ScrollTextScreen.this.dropdownOpen ? "▲" : "▼";
+            String valueText = this.getter.get().toString();
+            String arrow = isOpen ? "▲" : "▼";
             int arrowW = ScrollTextScreen.this.font.width(arrow);
 
             graphics.enableScissor(x + 4, y, x + w - arrowW - 8, y + h);
@@ -385,7 +865,7 @@ public class ScrollTextScreen extends Screen {
 
         @Override
         public void onClick(MouseButtonEvent event, boolean doubleClick) {
-            this.onPress.run();
+            ScrollTextScreen.this.activeDropdown = (ScrollTextScreen.this.activeDropdown == this) ? null : this;
         }
 
         @Override
@@ -464,10 +944,10 @@ public class ScrollTextScreen extends Screen {
     }
 
     private final class ToggleSwitchWidget extends AbstractWidget {
-        private final java.util.function.Consumer<Boolean> onChanged;
+        private final Consumer<Boolean> onChanged;
         private boolean enabled;
 
-        ToggleSwitchWidget(int x, int y, int width, int height, boolean initial, java.util.function.Consumer<Boolean> onChanged) {
+        ToggleSwitchWidget(int x, int y, int width, int height, boolean initial, Consumer<Boolean> onChanged) {
             super(x, y, width, height, Component.empty());
             this.enabled = initial;
             this.onChanged = onChanged;
