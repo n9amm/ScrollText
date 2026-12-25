@@ -7,7 +7,11 @@
     "authors": [
         "n9am"
     ],
-    "contact": {},
+    "contact": {
+        "homepage": "https://github.com/n9amm/ScrollText",
+        "sources": "https://github.com/n9amm/ScrollText",
+        "issues": "https://github.com/n9amm/ScrollText/issues"
+    },
     "license": "MIT",
     "icon": "assets/scrolltext/icon.png",
     "environment": "client",
