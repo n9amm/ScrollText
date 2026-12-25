@@ -28,32 +28,12 @@ dependencies {
     compileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
 }
 
-def envTextProvider = providers.fileContents(layout.projectDirectory.file(".env")).asText.orElse("")
-
 processResources {
     def version = project.version
-    def envText = envTextProvider.get()
-    def parseEnv = { String key ->
-        def m = (envText =~ ('(?m)^\\s*' + key + '\\s*=\\s*(.*?)\\s*$'))
-        if (!m.find()) return ""
-        def val = m.group(1).trim()
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-            val = val.substring(1, val.length() - 1).trim()
-        }
-        return val
-    }
-    def modrinthUrl = parseEnv("MODRINTH_URL")
-    def curseforgeUrl = parseEnv("CURSEFORGE_URL")
-
     inputs.property "version", version
-    inputs.property "modrinth_url", modrinthUrl
-    inputs.property "curseforge_url", curseforgeUrl
 
     filesMatching("fabric.mod.json") {
         expand "version": version
-    }
-    filesMatching("scrolltext-links.properties") {
-        expand "modrinth_url": modrinthUrl, "curseforge_url": curseforgeUrl
     }
 }
 

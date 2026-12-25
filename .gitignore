@@ -22,10 +22,6 @@ hs_err_pid*
 replay_pid*
 *.hprof
 
-# Local env files
-.env
-.env.*
-!.env.example
 
 # OS junk
 .DS_Store

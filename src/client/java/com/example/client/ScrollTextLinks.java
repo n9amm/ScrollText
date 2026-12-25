@@ -1,24 +1,20 @@
 package com.example.client;
 
-import java.io.InputStream;
 import java.net.URI;
-import java.util.Properties;
 
 public final class ScrollTextLinks {
-    private static String modrinthUrl;
-    private static String curseforgeUrl;
+    public static final String MODRINTH_URL = "https://modrinth.com/mod/scrolltext";
+    public static final String CURSEFORGE_URL = "https://www.curseforge.com/minecraft/mc-mods/scrolltext";
 
     private ScrollTextLinks() {
     }
 
     public static String getModrinthUrl() {
-        loadIfNeeded();
-        return modrinthUrl;
+        return MODRINTH_URL;
     }
 
     public static String getCurseforgeUrl() {
-        loadIfNeeded();
-        return curseforgeUrl;
+        return CURSEFORGE_URL;
     }
 
     public static URI parseValidUri(String raw) {
@@ -34,24 +30,5 @@ public final class ScrollTextLinks {
         } catch (IllegalArgumentException ignored) {
         }
         return null;
-    }
-
-    private static void loadIfNeeded() {
-        if (modrinthUrl != null && curseforgeUrl != null) {
-            return;
-        }
-        String mr = "";
-        String cf = "";
-        try (InputStream in = ScrollTextLinks.class.getClassLoader().getResourceAsStream("scrolltext-links.properties")) {
-            if (in != null) {
-                Properties props = new Properties();
-                props.load(in);
-                mr = props.getProperty("modrinth_url", "").trim();
-                cf = props.getProperty("curseforge_url", "").trim();
-            }
-        } catch (Exception ignored) {
-        }
-        modrinthUrl = mr;
-        curseforgeUrl = cf;
     }
 }
