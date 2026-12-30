@@ -1,4 +1,4 @@
-package com.example.client.compat;
+package io.github.n9amm.scrolltext.client.compat;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;

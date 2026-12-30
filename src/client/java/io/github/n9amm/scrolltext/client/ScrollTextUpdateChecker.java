@@ -1,9 +1,10 @@
-package com.example.client;
+package io.github.n9amm.scrolltext.client;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.github.n9amm.scrolltext.ScrollText;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -82,7 +83,8 @@ public final class ScrollTextUpdateChecker {
                     return;
                 }
                 checkGitHubRelease(currentVersion, userAgent);
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                ScrollText.LOGGER.warn("Update check failed", e);
                 status = Status.ERROR;
             }
         });
@@ -144,6 +146,7 @@ public final class ScrollTextUpdateChecker {
             return;
         }
         if (response.statusCode() != 200) {
+            ScrollText.LOGGER.warn("GitHub returned HTTP {}", response.statusCode());
             status = Status.ERROR;
             return;
         }

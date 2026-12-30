@@ -1,12 +1,13 @@
-package com.example.client.compat;
+package io.github.n9amm.scrolltext.client.compat;
 
-import com.example.client.ScrollTextConfig;
-import com.example.client.ScrollTextConfig.IndicatorColor;
-import com.example.client.ScrollTextConfig.IndicatorStyle;
-import com.example.client.ScrollTextConfig.OpeningPosition;
-import com.example.client.ScrollTextConfig.ResetMode;
-import com.example.client.ScrollTextUpdateChecker;
-import com.example.client.ScrollableTextState;
+import io.github.n9amm.scrolltext.client.ScrollTextClient;
+import io.github.n9amm.scrolltext.client.ScrollTextConfig;
+import io.github.n9amm.scrolltext.client.ScrollTextConfig.IndicatorColor;
+import io.github.n9amm.scrolltext.client.ScrollTextConfig.IndicatorStyle;
+import io.github.n9amm.scrolltext.client.ScrollTextConfig.OpeningPosition;
+import io.github.n9amm.scrolltext.client.ScrollTextConfig.ResetMode;
+import io.github.n9amm.scrolltext.client.ScrollTextUpdateChecker;
+import io.github.n9amm.scrolltext.client.ScrollableTextState;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,12 +17,14 @@ import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -49,6 +52,7 @@ public class ScrollTextScreen extends Screen {
         SCROLLING("Scrolling"),
         LAYOUT("Layout"),
         THEME_STYLE("Theme & Style"),
+        CONTROLS("Controls"),
         ALL("All Settings");
 
         final String label;
@@ -107,6 +111,7 @@ public class ScrollTextScreen extends Screen {
     private int maxScrollY;
 
     private DropdownWidget<?> activeDropdown;
+    private KeyMapping listeningKey;
 
     private boolean colorPickerOpen;
     private boolean draggingPickerSquare;
@@ -206,6 +211,10 @@ public class ScrollTextScreen extends Screen {
                 config.checkUpdates,
                 v -> { config.checkUpdates = v; ScrollTextConfig.save(); ScrollTextUpdateChecker.forceRecheck(); }
         );
+
+        this.listeningKey = null;
+        addKeyCard("Toggle Key", "Turns ScrollText on or off in the world. Esc clears.", ScrollTextClient.toggleKey, ctrlW);
+        addKeyCard("Open Settings", "Opens this screen from the world. Esc clears.", ScrollTextClient.openKey, ctrlW);
 
         // Scrolling
         this.speedSlider = addSliderCard(
@@ -418,6 +427,37 @@ public class ScrollTextScreen extends Screen {
         this.activeDropdown = null;
         this.setFocused(null);
         this.colorPickerOpen = true;
+    }
+
+    private void addKeyCard(String title, String desc, KeyMapping key, int ctrlW) {
+        KeyBindWidget widget = new KeyBindWidget(0, 0, ctrlW, 18, key);
+        this.addWidget(widget);
+        this.allCards.add(new OptionCard(Category.CONTROLS, title, desc, widget));
+    }
+
+    private String keyConflicts(KeyMapping key) {
+        if (key.isUnbound()) {
+            return "";
+        }
+        List<String> names = new ArrayList<>();
+        for (KeyMapping other : this.minecraft.options.keyMappings) {
+            if (other != key && !other.isUnbound() && key.same(other)) {
+                names.add(Component.translatable(other.getName()).getString());
+            }
+        }
+        return String.join(", ", names);
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (this.listeningKey != null) {
+            this.listeningKey.setKey(event.isEscape() ? InputConstants.UNKNOWN : InputConstants.getKey(event));
+            KeyMapping.resetMapping();
+            this.minecraft.options.save();
+            this.listeningKey = null;
+            return true;
+        }
+        return super.keyPressed(event);
     }
 
     private ToggleSwitchWidget addToggleCard(Category category, String title, String desc, boolean initial, Consumer<Boolean> onChanged) {
@@ -657,10 +697,19 @@ public class ScrollTextScreen extends Screen {
 
                 int descX = cardX + 10 + ctrlW + 12;
                 int descW = Math.max(40, (cardX + cardW - 8) - descX);
-                List<FormattedCharSequence> lines = this.font.split(Component.literal(card.description()), descW);
+                String description = card.description();
+                int descColor = 0xFF99A3B4;
+                if (card.control() instanceof KeyBindWidget bind) {
+                    String conflicts = keyConflicts(bind.key);
+                    if (!conflicts.isEmpty()) {
+                        description = "Key also used by: " + conflicts;
+                        descColor = 0xFFFFAA33;
+                    }
+                }
+                List<FormattedCharSequence> lines = this.font.split(Component.literal(description), descW);
                 int lineY = cardY + 21;
                 for (int l = 0; l < Math.min(2, lines.size()); l++) {
-                    graphics.text(this.font, lines.get(l), descX, lineY + l * 10, 0xFF99A3B4, false);
+                    graphics.text(this.font, lines.get(l), descX, lineY + l * 10, descColor, false);
                 }
             }
         }
@@ -830,6 +879,7 @@ public class ScrollTextScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        this.listeningKey = null;
         if (this.colorPickerOpen) {
             if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
                 int px = getPickerX();
@@ -1006,6 +1056,50 @@ public class ScrollTextScreen extends Screen {
         }
         float s = max > 1e-5f ? (delta / max) : 0.0f;
         return new float[]{h, s, max};
+    }
+
+    private final class KeyBindWidget extends AbstractWidget {
+        private final KeyMapping key;
+
+        KeyBindWidget(int x, int y, int width, int height, KeyMapping key) {
+            super(x, y, width, height, Component.empty());
+            this.key = key;
+        }
+
+        @Override
+        protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            int x = this.getX();
+            int y = this.getY();
+            int w = this.getWidth();
+            int h = this.getHeight();
+            boolean listening = ScrollTextScreen.this.listeningKey == this.key;
+            String label = listening ? "> press a key <"
+                    : key.isUnbound() ? "Not bound" : key.getTranslatedKeyMessage().getString();
+
+            graphics.fill(x - 1, y - 1, x + w + 1, y + h + 1, listening ? 0xFF4CAF50 : 0xFF394150);
+            graphics.fill(x, y, x + w, y + h, this.isHovered() ? 0xFF262D3B : 0xFF1F2430);
+            graphics.centeredText(ScrollTextScreen.this.font, Component.literal(label), x + (w - h) / 2, y + (h - 8) / 2, 0xFFFFFFFF);
+            int clearX = x + w - h;
+            boolean overX = mouseX >= clearX && mouseX < x + w && mouseY >= y && mouseY < y + h;
+            graphics.fill(clearX, y, x + w, y + h, overX ? 0xFFE04B4B : 0xFFB03030);
+            graphics.centeredText(ScrollTextScreen.this.font, Component.literal("X"), clearX + h / 2, y + (h - 8) / 2, 0xFFFFFFFF);
+        }
+
+        @Override
+        public void onClick(MouseButtonEvent event, boolean doubleClick) {
+            ScrollTextScreen.this.setFocused(null);
+            if (event.x() >= this.getX() + this.getWidth() - this.getHeight()) {
+                this.key.setKey(InputConstants.UNKNOWN);
+                KeyMapping.resetMapping();
+                ScrollTextScreen.this.minecraft.options.save();
+                return;
+            }
+            ScrollTextScreen.this.listeningKey = this.key;
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+        }
     }
 
     private final class ClearSearchButton extends AbstractWidget {

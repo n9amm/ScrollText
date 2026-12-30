@@ -1,4 +1,4 @@
-package com.example.client;
+package io.github.n9amm.scrolltext.client;
 
 import java.util.HashMap;
 import java.util.Map;

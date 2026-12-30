@@ -1,4 +1,4 @@
-package com.example.client.compat;
+package io.github.n9amm.scrolltext.client.compat;
 
 import com.terraformersmc.modmenu.api.ConfigScreenFactory;
 import com.terraformersmc.modmenu.api.ModMenuApi;

@@ -1,9 +1,9 @@
-package com.example.client.mixin;
+package io.github.n9amm.scrolltext.client.mixin;
 
-import com.example.client.ScrollTextClient;
-import com.example.client.ScrollTextConfig;
-import com.example.client.ScrollTextConfig.IndicatorStyle;
-import com.example.client.ScrollableTextState;
+import io.github.n9amm.scrolltext.client.ScrollTextClient;
+import io.github.n9amm.scrolltext.client.ScrollTextConfig;
+import io.github.n9amm.scrolltext.client.ScrollTextConfig.IndicatorStyle;
+import io.github.n9amm.scrolltext.client.ScrollableTextState;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import java.util.List;

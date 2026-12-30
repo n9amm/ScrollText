@@ -16,18 +16,14 @@
     "icon": "assets/scrolltext/icon.png",
     "environment": "client",
     "entrypoints": {
-        "main": [
-            "com.example.ScrollText"
-        ],
         "client": [
-            "com.example.client.ScrollTextClient"
+            "io.github.n9amm.scrolltext.client.ScrollTextClient"
         ],
         "modmenu": [
-            "com.example.client.compat.ScrollTextModMenu"
+            "io.github.n9amm.scrolltext.client.compat.ScrollTextModMenu"
         ]
     },
     "mixins": [
-        "scrolltext.mixins.json",
         {
             "config": "scrolltext.client.mixins.json",
             "environment": "client"

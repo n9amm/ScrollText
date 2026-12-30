@@ -1,8 +1,8 @@
-package com.example.client.compat;
+package io.github.n9amm.scrolltext.client.compat;
 
-import com.example.client.ScrollTextLinks;
-import com.example.client.ScrollTextUpdateChecker;
-import com.example.client.ScrollTextUpdateChecker.Status;
+import io.github.n9amm.scrolltext.client.ScrollTextLinks;
+import io.github.n9amm.scrolltext.client.ScrollTextUpdateChecker;
+import io.github.n9amm.scrolltext.client.ScrollTextUpdateChecker.Status;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.net.URI;
 import net.fabricmc.loader.api.FabricLoader;
@@ -93,8 +93,14 @@ public class ScrollTextMenuScreen extends Screen {
             }
         }).bounds(rightX, this.startY + 52, halfWidth, 20).build());
 
+        this.addRenderableWidget(Button.builder(Component.literal("What's New"), button -> {
+            if (this.minecraft != null && this.minecraft.gui != null) {
+                this.minecraft.gui.setScreen(new ScrollTextWhatsNewScreen(this));
+            }
+        }).bounds(leftX, this.startY + 78, fullWidth, 20).build());
+
         this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> this.onClose())
-                .bounds(leftX, this.startY + 78, fullWidth, 20)
+                .bounds(leftX, this.startY + 104, fullWidth, 20)
                 .build());
     }
 
@@ -156,7 +162,7 @@ public class ScrollTextMenuScreen extends Screen {
         }
 
         if (!this.statusMessage.isEmpty()) {
-            graphics.centeredText(this.font, Component.literal(this.statusMessage), this.width / 2, this.startY + 106, 0xFFFFCC66);
+            graphics.centeredText(this.font, Component.literal(this.statusMessage), this.width / 2, this.startY + 132, 0xFFFFCC66);
         }
     }
 
