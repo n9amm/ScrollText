@@ -30,10 +30,12 @@ dependencies {
 
 processResources {
     def version = project.version
+    def mc = project.minecraft_version
+    inputs.property "mc", mc
     inputs.property "version", version
 
     filesMatching("fabric.mod.json") {
-        expand "version": version
+        expand "version": version, "mc": mc
     }
 }
 

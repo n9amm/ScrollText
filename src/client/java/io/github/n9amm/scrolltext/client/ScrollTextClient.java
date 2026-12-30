@@ -21,6 +21,7 @@ public class ScrollTextClient implements ClientModInitializer {
             net.minecraft.client.KeyMapping.Category.MISC);
     private static long clientTick = 0L;
     private static boolean openConfigNextTick = false;
+    private static boolean openSettingsNextTick = false;
 
     public static long getClientTick() {
         return clientTick;
@@ -34,7 +35,7 @@ public class ScrollTextClient implements ClientModInitializer {
         ScrollTextUpdateChecker.checkOnStartup();
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
-                dispatcher.register(ClientCommands.literal("scrolltext").executes(context -> {
+                dispatcher.register(ClientCommands.literal("scrolltext").then(ClientCommands.literal("config").executes(context -> { openSettingsNextTick = true; return 1; })).executes(context -> {
                     openConfigNextTick = true;
                     return 1;
                 }))
@@ -42,6 +43,11 @@ public class ScrollTextClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             clientTick++;
+            if (openSettingsNextTick && client.gui != null) {
+                openSettingsNextTick = false;
+                client.gui.setScreen(new io.github.n9amm.scrolltext.client.compat.ScrollTextScreen(null));
+                return;
+            }
             while (openKey.consumeClick()) {
                 if (client.gui != null) {
                     client.gui.setScreen(new io.github.n9amm.scrolltext.client.compat.ScrollTextScreen(null));

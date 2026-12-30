@@ -33,6 +33,8 @@ public class ScrollTextWhatsNewScreen extends Screen {
             "Key conflicts are shown in the settings",
             "Added this What's New screen",
             "Update check errors are now logged",
+            "Added /scrolltext config to open settings",
+            "Added Minecraft 26.4 support",
             "Internal code cleanup"
         };
         for (int n = 0; n < notes.length; n++) {
